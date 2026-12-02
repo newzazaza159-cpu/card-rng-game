@@ -2638,6 +2638,25 @@
 .dvr-ed-form{flex:1;min-width:250px;display:flex;flex-direction:column;gap:8px}
 .dvr-lbl{font:700 13px sans-serif;color:#f0b94a;margin-top:4px}
 .dvr-hint{font-size:11px;color:#999}
+/* ===== Dev → ตั้งรางวัล: เลือกจากรูปการ์ด แยกตามกล่อง + ปุ่มระดับเกรด (ย่อรูปด้วย transform เหมือนช่อง Raid ไม่กระทบรูปทรงการ์ด) ===== */
+.rwp-wrap{width:100%;display:flex;flex-direction:column;gap:8px;text-align:left}
+.rwp-slots,.rwp-variants,.rwp-grades{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rwp-slot{display:flex;align-items:center;gap:6px;padding:4px 10px 4px 6px;background:#2a2a2a;color:#fff;border:2px solid #555;border-radius:10px;cursor:pointer;font:700 12px sans-serif}
+.rwp-slot.on{border-color:#f0b94a;background:#f0b94a22;color:#f0b94a}
+.rwp-slot small{display:block;font:500 10px sans-serif;color:#aaa;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rwp-vbtn,.rwp-gbtn{padding:5px 12px;background:#2a2a2a;color:#ddd;border:1px solid #555;border-radius:999px;cursor:pointer;font:700 12px sans-serif}
+.rwp-vbtn.on,.rwp-gbtn.on{background:#f0b94a;color:#201400;border-color:#f0b94a}
+.rwp-gbtn small{font-weight:500;opacity:.75;margin-left:3px}
+.rwp-sum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 8px;border:1px dashed #666;border-radius:10px;background:#161616;font:600 12px sans-serif;color:#ddd}
+.rwp-box{border:1px solid #555;border-radius:10px;background:#1b1b1b;padding:8px}
+.rwp-box-hd{font:700 13px sans-serif;color:#f0b94a;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rwp-box-hd small{font-weight:500;color:#999}
+.rwp-grid{display:flex;flex-wrap:wrap;gap:6px;max-height:300px;overflow:auto;padding:6px 2px}
+.rwp-tile{display:flex;flex-direction:column;align-items:center;gap:3px;padding:3px;border-radius:8px;cursor:pointer;border:2px solid transparent}
+.rwp-tile:hover{background:#ffffff12}
+.rwp-tile.sel{border-color:#f0b94a;background:#f0b94a22}
+.rwp-nm{font:600 9px sans-serif;color:#ddd;text-align:center;line-height:1.2;max-width:72px;word-break:break-word}
+.rwp-empty{color:#888;font-size:12px;padding:6px}
 .dvr-row{display:flex;flex-wrap:wrap;gap:6px}
 .dvr-btn{border:1px solid #666;background:#2a2a2a;color:#e6e6e6;border-radius:999px;padding:6px 12px;font-size:12px;cursor:pointer}
 .dvr-btn:hover:not(:disabled){background:#3a3a3a}
@@ -5728,6 +5747,7 @@ window.Raid3D = {
             initDevGachaRewardSelector();
             try { refreshCustomCardList(); ccPreview(); } catch (e) {}
             try { refreshCustomBoxList(); } catch (e) {}
+            try { devRefreshAll(); } catch (e) {}
         }
 
         function initDevGachaRewardSelector() {
@@ -5797,6 +5817,16 @@ window.Raid3D = {
                         boxGroup.appendChild(opt);
                     });
                     sel.appendChild(boxGroup);
+
+                    let boxPrismaticGroup = document.createElement("optgroup");
+                    boxPrismaticGroup.label = "🎁✨ การ์ดในกล่องที่สร้างเอง - Prismatic";
+                    boxCards.forEach(card => {
+                        let optP = document.createElement("option");
+                        optP.value = `prismatic_${card.name}`;
+                        optP.innerText = `✨[UGC 10 PRISMATIC] ${card.name} (${card.code})`;
+                        boxPrismaticGroup.appendChild(optP);
+                    });
+                    sel.appendChild(boxPrismaticGroup);
                 }
 
                 let dinoPrismaticGroup = document.createElement("optgroup");
@@ -5872,6 +5902,178 @@ window.Raid3D = {
                     showToast(`เปลี่ยนรางวัลที่ ${targetRewardNum} เรียบร้อยแล้ว แต่ยังไม่ได้บันทึกลงไฟล์ (ยังไม่ได้เลือกไฟล์เกม หรือเบราว์เซอร์ไม่รองรับ) — จะกลับเป็นค่าเดิมเมื่อรีเฟรชหน้า`, 'error');
                 }
             }
+        }
+
+        /* =========================================================================
+           Dev → 🏆 ตั้งรางวัล (หน้าเลือกจากรูป)
+           - แยกหัวข้อตามกล่อง (Fantasy / DinoARK / กล่องที่สร้างเองทุกกล่อง) แต่ละกล่องมีปุ่มกรองระดับเกรด CR/AR/SR/MR/SAR
+           - แสดงรูปการ์ดย่อเล็ก (ย่อด้วย transform ของรูปการ์ดจริง รูปทรงการ์ดไม่เปลี่ยน)
+           - มีกล่อง/การ์ดใหม่ → renderRewardPicker() ถูกเรียกจาก devRefreshAll() ทันที
+        ========================================================================= */
+        let rwpSlot = 1, rwpVariant = 'pool', rwpSel = '', rwpGrade = {};
+        const RWP_CODES = ["CR", "AR", "SR", "MR", "SAR"];
+        const RWP_TILE_W = 72;
+
+        function rwpBoxes() {
+            const boxes = [];
+            const known = new Set(['fantasy', 'dino']);
+            boxes.push({ key: 'fantasy', title: '🏪 กล่อง Fantasy', cards: sortCardsForDev(cardPool.filter(c => (c.theme || 'fantasy') === 'fantasy')) });
+            boxes.push({ key: 'dino', title: '🦖 กล่อง DinoARK', cards: sortCardsForDev(cardPool.filter(c => c.theme === 'dino')) });
+            Object.values(customBoxDefs || {}).sort((a, b) => (a.t - b.t) || String(a.name).localeCompare(String(b.name))).forEach(d => {
+                known.add(d.id);
+                boxes.push({ key: d.id, title: '🎁 กล่อง ' + d.name, cards: sortCardsForDev(cardPool.filter(c => c.theme === d.id)) });
+            });
+            const other = cardPool.filter(c => c.theme && !known.has(c.theme));
+            if (other.length) boxes.push({ key: 'other', title: '📦 การ์ดของกล่องที่ไม่พบ/ถูกลบ', cards: sortCardsForDev(other) });
+            try {
+                const ugc = [];
+                (ugcInventory || []).forEach((it, idx) => { if (it && it.grade === 10) ugc.push({ item: it, idx }); });
+                if (ugc.length) boxes.push({ key: 'ugc', title: '📦 UGC ที่มีอยู่แล้วในกระเป๋า', ugc });
+            } catch (e) {}
+            return boxes;
+        }
+
+        function rwpMk(tag, cls, txt) {
+            const d = document.createElement(tag);
+            if (cls) d.className = cls;
+            if (txt != null) d.textContent = txt;
+            return d;
+        }
+
+        function rwpCurrentReward(n) { return n === 1 ? customGachaReward : (n === 2 ? customGachaReward2 : customGachaReward3); }
+
+        function rwpFindSelCard() {
+            if (!rwpSel) return null;
+            if (rwpSel.startsWith('ugc_')) { const it = (ugcInventory || [])[parseInt(rwpSel.slice(4), 10)]; return it || null; }
+            return cardPool.find(c => c.name === rwpSel) || null;
+        }
+
+        function rwpUpdateSummary() {
+            const host = document.getElementById('rwpSum'); if (!host) return;
+            host.innerHTML = '';
+            const c = rwpFindSelCard();
+            if (!c) {
+                host.appendChild(rwpMk('span', '', '👆 แตะรูปการ์ดด้านล่างเพื่อเลือก แล้วกด "ตั้งเป็นรางวัลที่ ' + rwpSlot + '"'));
+            } else {
+                try { host.appendChild(devMiniCard(c, 56)); } catch (e) {}
+                const isUgc = rwpSel.startsWith('ugc_');
+                host.appendChild(rwpMk('span', '', c.name + ' (' + (c.code || c.rarity || '-') + ')' + (isUgc ? ' · ' + (c.gradeLabel || 'UGC') : (rwpVariant === 'prismatic' ? ' · PRISMATIC' : ' · GEM MINT'))));
+            }
+            const btn = rwpMk('button', 'btn btn-premium', '💾 ตั้งเป็นรางวัลที่ ' + rwpSlot);
+            btn.type = 'button'; btn.style.cssText = 'font-size:12px;padding:5px 12px;margin-left:auto;';
+            btn.onclick = rwpSave;
+            host.appendChild(btn);
+        }
+
+        function rwpMarkSel() {
+            document.querySelectorAll('#rwpBody .rwp-tile').forEach(t => t.classList.toggle('sel', t.dataset.key === rwpSel));
+            rwpUpdateSummary();
+        }
+
+        function rwpFillBox(box, boxEl) {
+            const gradesEl = boxEl.querySelector('.rwp-grades'), gridEl = boxEl.querySelector('.rwp-grid');
+            gradesEl.innerHTML = ''; gridEl.innerHTML = '';
+            if (box.ugc) {
+                box.ugc.forEach(({ item, idx }) => {
+                    const key = 'ugc_' + idx;
+                    const tile = rwpMk('div', 'rwp-tile' + (rwpSel === key ? ' sel' : '')); tile.dataset.key = key;
+                    try { tile.appendChild(devMiniCard(item, RWP_TILE_W)); } catch (e) { tile.appendChild(rwpMk('div', 'rwp-nm', item.name)); }
+                    tile.appendChild(rwpMk('div', 'rwp-nm', item.name));
+                    tile.onclick = () => { rwpSel = key; rwpMarkSel(); };
+                    gridEl.appendChild(tile);
+                });
+                return;
+            }
+            const cards = box.cards;
+            if (!cards.length) { gridEl.appendChild(rwpMk('div', 'rwp-empty', 'ยังไม่มีการ์ดในกล่องนี้')); return; }
+            const codes = [];
+            RWP_CODES.forEach(k => { if (cards.some(c => c.code === k)) codes.push(k); });
+            cards.forEach(c => { if (c.code && !codes.includes(c.code)) codes.push(c.code); });
+            let cur = rwpGrade[box.key] || 'ALL';
+            if (cur !== 'ALL' && !codes.includes(cur)) cur = 'ALL';
+            const mkG = (code, label, n) => {
+                const b = rwpMk('button', 'rwp-gbtn' + (cur === code ? ' on' : ''), label);
+                b.type = 'button';
+                const sm = rwpMk('small', '', String(n)); b.appendChild(sm);
+                b.onclick = () => { rwpGrade[box.key] = code; rwpFillBox(box, boxEl); };
+                gradesEl.appendChild(b);
+            };
+            mkG('ALL', 'ทั้งหมด', cards.length);
+            codes.forEach(k => mkG(k, k, cards.filter(c => c.code === k).length));
+            cards.filter(c => cur === 'ALL' || c.code === cur).forEach(c => {
+                const tile = rwpMk('div', 'rwp-tile' + (rwpSel === c.name ? ' sel' : '')); tile.dataset.key = c.name;
+                try { tile.appendChild(devMiniCard(c, RWP_TILE_W)); } catch (e) { tile.appendChild(rwpMk('div', 'rwp-nm', c.name)); }
+                tile.appendChild(rwpMk('div', 'rwp-nm', c.name + ' (' + (c.code || '-') + ')'));
+                tile.onclick = () => { rwpSel = c.name; rwpMarkSel(); };
+                gridEl.appendChild(tile);
+            });
+        }
+
+        function renderRewardPicker() {
+            const host = document.getElementById('rwpBody'); if (!host) return;
+            const scrollBox = document.getElementById('cheatBarContainer');
+            const keepTop = scrollBox ? scrollBox.scrollTop : 0;
+            if (rwpSel && !rwpFindSelCard()) rwpSel = '';   // การ์ดที่เลือกไว้ถูกลบไปแล้ว
+            host.innerHTML = '';
+
+            const slots = rwpMk('div', 'rwp-slots');
+            [[1, '🏆'], [2, '🥈'], [3, '🥉']].forEach(([n, ic]) => {
+                const b = rwpMk('button', 'rwp-slot' + (rwpSlot === n ? ' on' : '')); b.type = 'button';
+                const r = rwpCurrentReward(n);
+                if (r) { try { b.appendChild(devMiniCard(r, 36)); } catch (e) {} }
+                const t = rwpMk('div', ''); t.appendChild(document.createTextNode(ic + ' รางวัลที่ ' + n));
+                t.appendChild(rwpMk('small', '', r ? r.name : '—')); b.appendChild(t);
+                b.onclick = () => { rwpSlot = n; slots.querySelectorAll('.rwp-slot').forEach((x, i) => x.classList.toggle('on', i + 1 === n)); rwpUpdateSummary(); };
+                slots.appendChild(b);
+            });
+            host.appendChild(slots);
+
+            const vr = rwpMk('div', 'rwp-variants');
+            vr.appendChild(rwpMk('span', '', 'แบบสลาบ:')); vr.lastChild.style.cssText = 'font:600 12px sans-serif;color:#aaa;';
+            [['pool', 'GEM MINT'], ['prismatic', '✨ PRISMATIC']].forEach(([v, label]) => {
+                const b = rwpMk('button', 'rwp-vbtn' + (rwpVariant === v ? ' on' : ''), label); b.type = 'button';
+                b.onclick = () => { rwpVariant = v; vr.querySelectorAll('.rwp-vbtn').forEach(x => x.classList.toggle('on', x === b)); rwpUpdateSummary(); };
+                vr.appendChild(b);
+            });
+            host.appendChild(vr);
+
+            const sum = rwpMk('div', 'rwp-sum'); sum.id = 'rwpSum'; host.appendChild(sum);
+
+            rwpBoxes().forEach(box => {
+                const boxEl = rwpMk('div', 'rwp-box');
+                const hd = rwpMk('div', 'rwp-box-hd', box.title);
+                hd.appendChild(rwpMk('small', '', '(' + (box.ugc ? box.ugc.length : box.cards.length) + ' ใบ)'));
+                boxEl.appendChild(hd);
+                boxEl.appendChild(rwpMk('div', 'rwp-grades'));
+                boxEl.appendChild(rwpMk('div', 'rwp-grid'));
+                host.appendChild(boxEl);
+                rwpFillBox(box, boxEl);
+            });
+            rwpUpdateSummary();
+            if (scrollBox) scrollBox.scrollTop = keepTop;
+        }
+
+        async function rwpSave() {
+            if (!rwpSel) { showToast('แตะรูปการ์ดที่จะใช้เป็นรางวัลก่อน', 'error'); return; }
+            const selId = rwpSlot === 1 ? 'devGachaRewardSelect' : 'devGachaRewardSelect' + rwpSlot;
+            const sel = document.getElementById(selId); if (!sel) return;
+            const want = rwpSel.startsWith('ugc_') ? rwpSel : (rwpVariant === 'prismatic' ? 'prismatic_' : 'pool_') + rwpSel;
+            sel.value = want;
+            if (sel.value !== want) { initDevGachaRewardSelector(); sel.value = want; }
+            if (sel.value !== want) { showToast('ไม่พบการ์ดใบนี้ในรายการรางวัล', 'error'); return; }
+            await saveDevGachaReward(rwpSlot);
+            renderRewardPicker();
+        }
+
+        /* รวมจุดรีเฟรชทุกส่วนของ Dev ที่แสดงรายการการ์ด/กล่อง — เรียกทันทีเมื่อมีการ์ดหรือกล่องใหม่ (สร้าง/ลบ/ซิงก์/อัปโหลดรูป) */
+        function devRefreshAll() {
+            let open = false;
+            try { open = isDevPanelOpen(); } catch (e) {}
+            if (!open) return;
+            try { initDevPackSelectorBase(); } catch (e) {}
+            try { refreshCcBoxOptions(); } catch (e) {}
+            try { renderRewardPicker(); } catch (e) {}
+            try { renderAtkSheet(); } catch (e) {}
         }
 
         // ===== รางวัลที่ 4-8 (เบอร์ 004-008): สุ่มการ์ด AR ระดับ PRISMATIC ใหม่ทุกครั้งที่เริ่มกระดานจุ่มใหม่ =====
@@ -6078,6 +6280,7 @@ window.Raid3D = {
                         renderUgcViews();
                         renderGachaRewardDisplay();
                         try { ccPreview(); } catch (e) {}
+                        try { devRefreshAll(); } catch (e) {}   // รูปใหม่ขึ้นในหน้าเลือกรางวัล/ชีท Raid ทันที
                         if (savedOk) {
                             showToast(`อัปเดตรูปภาพการ์ด "${cardName}" สำเร็จ และบันทึก${useServer() ? 'ขึ้นเซิร์ฟเวอร์' : 'ลงไฟล์เกม'}แล้ว!`, 'success');
                         } else {
@@ -6805,6 +7008,11 @@ window.Raid3D = {
                             <div id="badgeCfgBody"></div>
                             <div style="font-size:10px; color:#888;">รูปป้ายจะถูกย่อให้เล็กอัตโนมัติ (แนะนำ PNG โปร่งใส)</div>
                         </div>
+                        <div class="dev-section" data-dev-page="rewards" style="display:block;">
+                            <span class="dev-section-label">🏆 ตั้งรางวัลหน้าจุ่มการ์ดพิเศษ — แตะรูปการ์ดเพื่อเลือก</span>
+                            <div id="rwpBody" class="rwp-wrap"></div>
+                            <details style="margin-top:8px;">
+                                <summary style="cursor:pointer;font-size:11px;color:#999;">⚙️ ตั้งแบบเดิม (เลือกจากรายการ)</summary>
                         <div class="dev-section" data-dev-page="rewards">
                             <span class="dev-section-label">🏆 รางวัลที่ 1</span>
                             <select id="devGachaRewardSelect" class="cheat-input" style="background: #222; width: 150px; font-size: 11px; padding: 3px;"></select>
@@ -6819,6 +7027,8 @@ window.Raid3D = {
                             <span class="dev-section-label">🥉 รางวัลที่ 3</span>
                             <select id="devGachaRewardSelect3" class="cheat-input" style="background: #222; width: 150px; font-size: 11px; padding: 3px;"></select>
                             <button class="btn btn-premium" style="font-size: 11px; padding: 3px 6px;" onclick="saveDevGachaReward(3)">💾 บันทึก</button>
+                        </div>
+                            </details>
                         </div>
                         <div class="dev-section" data-dev-page="server">
                             <div class="dev-srv-box">
@@ -7005,6 +7215,7 @@ window.Raid3D = {
             const bar = document.getElementById("cheatBarContainer");
             if (bar) bar.scrollTop = 0;
             if (devCurPage === "server") { try { devSrvPaint(); devSrvLoadRemote(); } catch (e) {} }
+            if (devCurPage === "rewards") { try { renderRewardPicker(); } catch (e) {} }
         }
 
         function toggleDevPanelCollapse() {
@@ -9275,6 +9486,7 @@ window.Raid3D = {
             });
             if (keep && customBoxDefs[keep]) sel.value = keep;
             refreshCcBoxOptions();
+            try { devRefreshAll(); } catch (e) {}   // กล่องใหม่/ลบกล่อง → อัปเดตทุกจุดของ Dev ทันที
         }
         function cbLoadExisting() {
             const d = customBoxDefs[document.getElementById('cbExisting').value];
